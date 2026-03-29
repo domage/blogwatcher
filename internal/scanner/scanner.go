@@ -179,6 +179,7 @@ func convertFeedArticles(blogID int64, articles []rss.FeedArticle) []model.Artic
 			BlogID:        blogID,
 			Title:         article.Title,
 			URL:           article.URL,
+			Summary:       article.Summary,
 			PublishedDate: article.PublishedDate,
 			IsRead:        false,
 		})

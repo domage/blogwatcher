@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -195,6 +196,7 @@ func newScanCommand() *cobra.Command {
 func newArticlesCommand() *cobra.Command {
 	var showAll bool
 	var blogName string
+	var asJSON bool
 
 	cmd := &cobra.Command{
 		Use:   "articles",
@@ -219,6 +221,33 @@ func newArticlesCommand() *cobra.Command {
 				return nil
 			}
 
+			if asJSON {
+				type articleOutput struct {
+					ID        int64      `json:"id"`
+					Title     string     `json:"title"`
+					Blog      string     `json:"blog"`
+					URL       string     `json:"url"`
+					Summary   string     `json:"summary,omitempty"`
+					Published *time.Time `json:"published,omitempty"`
+					Read      bool       `json:"read"`
+				}
+				output := make([]articleOutput, 0, len(articles))
+				for _, article := range articles {
+					output = append(output, articleOutput{
+						ID:        article.ID,
+						Title:     article.Title,
+						Blog:      blogNames[article.BlogID],
+						URL:       article.URL,
+						Summary:   article.Summary,
+						Published: article.PublishedDate,
+						Read:      article.IsRead,
+					})
+				}
+				encoder := json.NewEncoder(os.Stdout)
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(output)
+			}
+
 			label := "Unread articles"
 			if showAll {
 				label = "All articles"
@@ -233,6 +262,63 @@ func newArticlesCommand() *cobra.Command {
 
 	cmd.Flags().BoolVarP(&showAll, "all", "a", false, "Show all articles (including read)")
 	cmd.Flags().StringVarP(&blogName, "blog", "b", "", "Filter by blog name")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Output articles as JSON")
+	return cmd
+}
+
+func newRateCommand() *cobra.Command {
+	var assistantScore int
+	var userScore int
+	var assistantScoreSet bool
+	var userScoreSet bool
+	var assistantNote string
+	var userComment string
+
+	cmd := &cobra.Command{
+		Use:   "rate <article_id>",
+		Short: "Store ratings and notes for an article.",
+		Args:  cobra.ExactArgs(1),
+		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: false},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			articleID, err := parseID(args[0])
+			if err != nil {
+				return err
+			}
+			db, err := storage.OpenDatabase("")
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			var assistantScorePtr *int
+			var userScorePtr *int
+			if assistantScoreSet {
+				assistantScorePtr = &assistantScore
+			}
+			if userScoreSet {
+				userScorePtr = &userScore
+			}
+
+			rating, err := controller.RateArticle(db, articleID, assistantScorePtr, userScorePtr, assistantNote, userComment)
+			if err != nil {
+				printError(err)
+				return markError(err)
+			}
+			color.New(color.FgGreen).Printf("Stored rating for article %d\n", rating.ArticleID)
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&assistantScore, "assistant-score", 0, "Assistant score (0-10)")
+	cmd.Flags().IntVar(&userScore, "user-score", 0, "User score (0-10)")
+	cmd.Flags().StringVar(&assistantNote, "assistant-note", "", "Assistant note")
+	cmd.Flags().StringVar(&userComment, "user-comment", "", "User comment")
+	cmd.Flags().Lookup("assistant-score").NoOptDefVal = "0"
+	cmd.Flags().Lookup("user-score").NoOptDefVal = "0"
+	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		assistantScoreSet = cmd.Flags().Changed("assistant-score")
+		userScoreSet = cmd.Flags().Changed("user-score")
+		return nil
+	}
 	return cmd
 }
 
@@ -384,6 +470,9 @@ func printArticle(article model.Article, blogName string) {
 	fmt.Printf("  %s %s %s\n", idStr, status, article.Title)
 	fmt.Printf("       Blog: %s\n", blogName)
 	fmt.Printf("       URL: %s\n", article.URL)
+	if article.Summary != "" {
+		fmt.Printf("       Summary: %s\n", article.Summary)
+	}
 	if article.PublishedDate != nil {
 		fmt.Printf("       Published: %s\n", article.PublishedDate.Format("2006-01-02"))
 	}

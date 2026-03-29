@@ -82,14 +82,44 @@ func (db *Database) init() error {
 			blog_id INTEGER NOT NULL,
 			title TEXT NOT NULL,
 			url TEXT NOT NULL UNIQUE,
+			summary TEXT,
 			published_date TIMESTAMP,
 			discovered_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			is_read BOOLEAN DEFAULT FALSE,
 			FOREIGN KEY (blog_id) REFERENCES blogs(id)
 		);
+		CREATE TABLE IF NOT EXISTS article_ratings (
+			id INTEGER PRIMARY KEY,
+			article_id INTEGER NOT NULL UNIQUE,
+			assistant_score INTEGER,
+			user_score INTEGER,
+			assistant_note TEXT,
+			user_comment TEXT,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE
+		);
 	`
 	_, err := db.conn.Exec(schema)
-	return err
+	if err != nil {
+		return err
+	}
+	return db.migrate()
+}
+
+func (db *Database) migrate() error {
+	statements := []string{
+		`ALTER TABLE articles ADD COLUMN summary TEXT`,
+	}
+	for _, stmt := range statements {
+		if _, err := db.conn.Exec(stmt); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+				continue
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 func (db *Database) AddBlog(blog model.Blog) (model.Blog, error) {
@@ -184,11 +214,12 @@ func (db *Database) RemoveBlog(id int64) (bool, error) {
 
 func (db *Database) AddArticle(article model.Article) (model.Article, error) {
 	result, err := db.conn.Exec(
-		`INSERT INTO articles (blog_id, title, url, published_date, discovered_date, is_read)
-		VALUES (?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO articles (blog_id, title, url, summary, published_date, discovered_date, is_read)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		article.BlogID,
 		article.Title,
 		article.URL,
+		nullIfEmpty(article.Summary),
 		formatTimePtr(article.PublishedDate),
 		formatTimePtr(article.DiscoveredDate),
 		article.IsRead,
@@ -212,7 +243,7 @@ func (db *Database) AddArticlesBulk(articles []model.Article) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	stmt, err := _tx.Prepare(`INSERT INTO articles (blog_id, title, url, published_date, discovered_date, is_read) VALUES (?, ?, ?, ?, ?, ?)`)
+	stmt, err := _tx.Prepare(`INSERT INTO articles (blog_id, title, url, summary, published_date, discovered_date, is_read) VALUES (?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		_ = _tx.Rollback()
 		return 0, err
@@ -224,6 +255,7 @@ func (db *Database) AddArticlesBulk(articles []model.Article) (int, error) {
 			article.BlogID,
 			article.Title,
 			article.URL,
+			nullIfEmpty(article.Summary),
 			formatTimePtr(article.PublishedDate),
 			formatTimePtr(article.DiscoveredDate),
 			article.IsRead,
@@ -240,12 +272,12 @@ func (db *Database) AddArticlesBulk(articles []model.Article) (int, error) {
 }
 
 func (db *Database) GetArticle(id int64) (*model.Article, error) {
-	row := db.conn.QueryRow(`SELECT id, blog_id, title, url, published_date, discovered_date, is_read FROM articles WHERE id = ?`, id)
+	row := db.conn.QueryRow(`SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE id = ?`, id)
 	return scanArticle(row)
 }
 
 func (db *Database) GetArticleByURL(url string) (*model.Article, error) {
-	row := db.conn.QueryRow(`SELECT id, blog_id, title, url, published_date, discovered_date, is_read FROM articles WHERE url = ?`, url)
+	row := db.conn.QueryRow(`SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE url = ?`, url)
 	return scanArticle(row)
 }
 
@@ -299,7 +331,7 @@ func (db *Database) GetExistingArticleURLs(urls []string) (map[string]struct{}, 
 }
 
 func (db *Database) ListArticles(unreadOnly bool, blogID *int64) ([]model.Article, error) {
-	query := `SELECT id, blog_id, title, url, published_date, discovered_date, is_read FROM articles WHERE 1=1`
+	query := `SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE 1=1`
 	var args []interface{}
 	if unreadOnly {
 		query += " AND is_read = 0"
@@ -339,6 +371,40 @@ func (db *Database) MarkArticleRead(id int64) (bool, error) {
 		return false, err
 	}
 	return rows > 0, nil
+}
+
+func (db *Database) UpsertArticleRating(rating model.ArticleRating) (model.ArticleRating, error) {
+	_, err := db.conn.Exec(
+		`INSERT INTO article_ratings (article_id, assistant_score, user_score, assistant_note, user_comment, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		 ON CONFLICT(article_id) DO UPDATE SET
+		   assistant_score = excluded.assistant_score,
+		   user_score = excluded.user_score,
+		   assistant_note = excluded.assistant_note,
+		   user_comment = excluded.user_comment,
+		   updated_at = CURRENT_TIMESTAMP`,
+		rating.ArticleID,
+		nullIfNilInt(rating.AssistantScore),
+		nullIfNilInt(rating.UserScore),
+		nullIfEmpty(rating.AssistantNote),
+		nullIfEmpty(rating.UserComment),
+	)
+	if err != nil {
+		return rating, err
+	}
+	stored, err := db.GetArticleRatingByArticleID(rating.ArticleID)
+	if err != nil {
+		return rating, err
+	}
+	if stored != nil {
+		return *stored, nil
+	}
+	return rating, nil
+}
+
+func (db *Database) GetArticleRatingByArticleID(articleID int64) (*model.ArticleRating, error) {
+	row := db.conn.QueryRow(`SELECT id, article_id, assistant_score, user_score, assistant_note, user_comment, created_at, updated_at FROM article_ratings WHERE article_id = ?`, articleID)
+	return scanArticleRating(row)
 }
 
 func (db *Database) MarkArticleUnread(id int64) (bool, error) {
@@ -390,11 +456,12 @@ func scanArticle(scanner interface{ Scan(dest ...any) error }) (*model.Article, 
 		blogID        int64
 		title         string
 		url           string
+		summary       sql.NullString
 		publishedDate sql.NullString
 		discovered    sql.NullString
 		isRead        bool
 	)
-	if err := scanner.Scan(&id, &blogID, &title, &url, &publishedDate, &discovered, &isRead); err != nil {
+	if err := scanner.Scan(&id, &blogID, &title, &url, &summary, &publishedDate, &discovered, &isRead); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -406,6 +473,7 @@ func scanArticle(scanner interface{ Scan(dest ...any) error }) (*model.Article, 
 		BlogID: blogID,
 		Title:  title,
 		URL:    url,
+		Summary: summary.String,
 		IsRead: isRead,
 	}
 	if publishedDate.Valid {
@@ -420,6 +488,51 @@ func scanArticle(scanner interface{ Scan(dest ...any) error }) (*model.Article, 
 	}
 
 	return article, nil
+}
+
+func scanArticleRating(scanner interface{ Scan(dest ...any) error }) (*model.ArticleRating, error) {
+	var (
+		id             int64
+		articleID      int64
+		assistantScore sql.NullInt64
+		userScore      sql.NullInt64
+		assistantNote  sql.NullString
+		userComment    sql.NullString
+		createdAt      sql.NullString
+		updatedAt      sql.NullString
+	)
+	if err := scanner.Scan(&id, &articleID, &assistantScore, &userScore, &assistantNote, &userComment, &createdAt, &updatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	rating := &model.ArticleRating{
+		ID:            id,
+		ArticleID:     articleID,
+		AssistantNote: assistantNote.String,
+		UserComment:   userComment.String,
+	}
+	if assistantScore.Valid {
+		value := int(assistantScore.Int64)
+		rating.AssistantScore = &value
+	}
+	if userScore.Valid {
+		value := int(userScore.Int64)
+		rating.UserScore = &value
+	}
+	if createdAt.Valid {
+		if parsed, err := parseTime(createdAt.String); err == nil {
+			rating.CreatedAt = &parsed
+		}
+	}
+	if updatedAt.Valid {
+		if parsed, err := parseTime(updatedAt.String); err == nil {
+			rating.UpdatedAt = &parsed
+		}
+	}
+	return rating, nil
 }
 
 func formatTimePtr(value *time.Time) *string {
@@ -446,6 +559,13 @@ func nullIfEmpty(value string) *string {
 		return nil
 	}
 	return &value
+}
+
+func nullIfNilInt(value *int) interface{} {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 func interfaceSlice(values []string) []interface{} {

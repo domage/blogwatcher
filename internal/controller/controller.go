@@ -2,6 +2,7 @@ package controller
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Hyaxia/blogwatcher/internal/model"
 	"github.com/Hyaxia/blogwatcher/internal/storage"
@@ -154,4 +155,40 @@ func MarkArticleUnread(db *storage.Database, articleID int64) (model.Article, er
 		}
 	}
 	return *article, nil
+}
+
+func RateArticle(db *storage.Database, articleID int64, assistantScore *int, userScore *int, assistantNote string, userComment string) (model.ArticleRating, error) {
+	article, err := db.GetArticle(articleID)
+	if err != nil {
+		return model.ArticleRating{}, err
+	}
+	if article == nil {
+		return model.ArticleRating{}, ArticleNotFoundError{ID: articleID}
+	}
+
+	if err := validateScore(assistantScore); err != nil {
+		return model.ArticleRating{}, err
+	}
+	if err := validateScore(userScore); err != nil {
+		return model.ArticleRating{}, err
+	}
+
+	rating := model.ArticleRating{
+		ArticleID:      articleID,
+		AssistantScore: assistantScore,
+		UserScore:      userScore,
+		AssistantNote:  strings.TrimSpace(assistantNote),
+		UserComment:    strings.TrimSpace(userComment),
+	}
+	return db.UpsertArticleRating(rating)
+}
+
+func validateScore(score *int) error {
+	if score == nil {
+		return nil
+	}
+	if *score < 0 || *score > 10 {
+		return fmt.Errorf("score must be between 0 and 10")
+	}
+	return nil
 }

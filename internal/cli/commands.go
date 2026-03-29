@@ -312,8 +312,6 @@ func newRateCommand() *cobra.Command {
 	cmd.Flags().IntVar(&userScore, "user-score", 0, "User score (0-10)")
 	cmd.Flags().StringVar(&assistantNote, "assistant-note", "", "Assistant note")
 	cmd.Flags().StringVar(&userComment, "user-comment", "", "User comment")
-	cmd.Flags().Lookup("assistant-score").NoOptDefVal = "0"
-	cmd.Flags().Lookup("user-score").NoOptDefVal = "0"
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		assistantScoreSet = cmd.Flags().Changed("assistant-score")
 		userScoreSet = cmd.Flags().Changed("user-score")

@@ -369,3 +369,58 @@ func TestLookupHelpers(t *testing.T) {
 		t.Fatalf("expected missing article to not exist")
 	}
 }
+
+func TestArticleSummaryHelpers(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "blogwatcher.db")
+	db, err := OpenDatabase(path)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+
+	blog, err := db.AddBlog(model.Blog{Name: "Test", URL: "https://example.com"})
+	if err != nil {
+		t.Fatalf("add blog: %v", err)
+	}
+
+	t1 := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC)
+	withSummary, err := db.AddArticle(model.Article{BlogID: blog.ID, Title: "With summary", URL: "https://example.com/1", Summary: "done", DiscoveredDate: &t1})
+	if err != nil {
+		t.Fatalf("add article: %v", err)
+	}
+	missing, err := db.AddArticle(model.Article{BlogID: blog.ID, Title: "Missing", URL: "https://example.com/2", DiscoveredDate: &t2})
+	if err != nil {
+		t.Fatalf("add article: %v", err)
+	}
+
+	missingArticles, err := db.ListArticlesMissingSummary(nil, 0)
+	if err != nil {
+		t.Fatalf("list missing summary: %v", err)
+	}
+	if len(missingArticles) != 1 || missingArticles[0].ID != missing.ID {
+		t.Fatalf("expected only missing-summary article, got %+v", missingArticles)
+	}
+
+	if err := db.UpdateArticleSummary(missing.ID, "backfilled"); err != nil {
+		t.Fatalf("update summary: %v", err)
+	}
+	fetched, err := db.GetArticle(missing.ID)
+	if err != nil {
+		t.Fatalf("get article: %v", err)
+	}
+	if fetched == nil || fetched.Summary != "backfilled" {
+		t.Fatalf("expected backfilled summary, got %+v", fetched)
+	}
+
+	limited, err := db.ListArticlesMissingSummary(nil, 1)
+	if err != nil {
+		t.Fatalf("list missing summary limited: %v", err)
+	}
+	if len(limited) != 0 {
+		t.Fatalf("expected no remaining missing-summary articles, got %+v", limited)
+	}
+
+	_ = withSummary
+}

@@ -275,9 +275,9 @@ func newRateCommand() *cobra.Command {
 	var userComment string
 
 	cmd := &cobra.Command{
-		Use:   "rate <article_id>",
-		Short: "Store ratings and notes for an article.",
-		Args:  cobra.ExactArgs(1),
+		Use:                "rate <article_id>",
+		Short:              "Store ratings and notes for an article.",
+		Args:               cobra.ExactArgs(1),
 		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: false},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			articleID, err := parseID(args[0])
@@ -319,6 +319,314 @@ func newRateCommand() *cobra.Command {
 		userScoreSet = cmd.Flags().Changed("user-score")
 		return nil
 	}
+	return cmd
+}
+
+func newShowCommand() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "show <article_id>",
+		Short: "Show one article with stored rating metadata.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			articleID, err := parseID(args[0])
+			if err != nil {
+				return err
+			}
+			db, err := storage.OpenDatabase("")
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			article, rating, err := controller.GetArticleWithRating(db, articleID)
+			if err != nil {
+				printError(err)
+				return markError(err)
+			}
+			blog, err := db.GetBlog(article.BlogID)
+			if err != nil {
+				return err
+			}
+
+			if asJSON {
+				type out struct {
+					ID             int64                `json:"id"`
+					Title          string               `json:"title"`
+					Blog           string               `json:"blog"`
+					URL            string               `json:"url"`
+					Summary        string               `json:"summary,omitempty"`
+					Published      *time.Time           `json:"published,omitempty"`
+					Read           bool                 `json:"read"`
+					AssistantScore *int                 `json:"assistant_score,omitempty"`
+					UserScore      *int                 `json:"user_score,omitempty"`
+					AssistantNote  string               `json:"assistant_note,omitempty"`
+					UserComment    string               `json:"user_comment,omitempty"`
+					Rating         *model.ArticleRating `json:"rating,omitempty"`
+				}
+				encoder := json.NewEncoder(os.Stdout)
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(out{
+					ID:             article.ID,
+					Title:          article.Title,
+					Blog:           blog.Name,
+					URL:            article.URL,
+					Summary:        article.Summary,
+					Published:      article.PublishedDate,
+					Read:           article.IsRead,
+					AssistantScore: nilIfNoRatingAssistant(rating),
+					UserScore:      nilIfNoRatingUser(rating),
+					AssistantNote:  stringIfRatingAssistantNote(rating),
+					UserComment:    stringIfRatingUserComment(rating),
+					Rating:         rating,
+				})
+			}
+
+			printArticle(*article, blog.Name)
+			if rating != nil {
+				fmt.Println("       Rating:")
+				if rating.AssistantScore != nil {
+					fmt.Printf("         Assistant score: %d\n", *rating.AssistantScore)
+				}
+				if rating.UserScore != nil {
+					fmt.Printf("         User score: %d\n", *rating.UserScore)
+				}
+				if rating.AssistantNote != "" {
+					fmt.Printf("         Assistant note: %s\n", rating.AssistantNote)
+				}
+				if rating.UserComment != "" {
+					fmt.Printf("         User comment: %s\n", rating.UserComment)
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Output article as JSON")
+	return cmd
+}
+
+func newNextCommand() *cobra.Command {
+	var blogName string
+	var unratedOnly bool
+	var includeRead bool
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "next",
+		Short: "Show the next article for deterministic review.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			db, err := storage.OpenDatabase("")
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			article, blog, rating, err := controller.GetNextArticle(db, blogName, unratedOnly, includeRead)
+			if err != nil {
+				printError(err)
+				return markError(err)
+			}
+			if article == nil {
+				fmt.Println("No matching article found.")
+				return nil
+			}
+
+			if asJSON {
+				type out struct {
+					ID        int64                `json:"id"`
+					Title     string               `json:"title"`
+					Blog      string               `json:"blog"`
+					URL       string               `json:"url"`
+					Summary   string               `json:"summary,omitempty"`
+					Published *time.Time           `json:"published,omitempty"`
+					Read      bool                 `json:"read"`
+					Rating    *model.ArticleRating `json:"rating,omitempty"`
+				}
+				encoder := json.NewEncoder(os.Stdout)
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(out{
+					ID:        article.ID,
+					Title:     article.Title,
+					Blog:      blog,
+					URL:       article.URL,
+					Summary:   article.Summary,
+					Published: article.PublishedDate,
+					Read:      article.IsRead,
+					Rating:    rating,
+				})
+			}
+
+			printArticle(*article, blog)
+			if rating != nil {
+				fmt.Println("       Rating already exists")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&blogName, "blog", "b", "", "Filter by blog name")
+	cmd.Flags().BoolVar(&unratedOnly, "unrated-only", true, "Only return unrated articles")
+	cmd.Flags().BoolVar(&includeRead, "include-read", false, "Include read articles in the candidate set")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Output article as JSON")
+	return cmd
+}
+
+func newCandidatesCommand() *cobra.Command {
+	var limit int
+	var blogName string
+	var unratedOnly bool
+	var includeRead bool
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "candidates",
+		Short: "List deterministic review candidates.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			db, err := storage.OpenDatabase("")
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			candidates, err := controller.ListCandidates(db, limit, blogName, unratedOnly, includeRead)
+			if err != nil {
+				printError(err)
+				return markError(err)
+			}
+			if asJSON {
+				encoder := json.NewEncoder(os.Stdout)
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(candidates)
+			}
+			if len(candidates) == 0 {
+				fmt.Println("No matching candidates found.")
+				return nil
+			}
+			for _, candidate := range candidates {
+				printArticle(candidate.Article, candidate.Blog)
+				printRatingSummary(candidate.Rating, "       ")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&limit, "limit", 10, "Maximum number of candidates to return (0 = all)")
+	cmd.Flags().StringVarP(&blogName, "blog", "b", "", "Filter by blog name")
+	cmd.Flags().BoolVar(&unratedOnly, "unrated-only", true, "Only return unrated articles")
+	cmd.Flags().BoolVar(&includeRead, "include-read", false, "Include read articles in the candidate set")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Output candidates as JSON")
+	return cmd
+}
+
+func newEnrichCommand() *cobra.Command {
+	var blogName string
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "enrich",
+		Short: "Backfill missing article summaries from feed sources.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			db, err := storage.OpenDatabase("")
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			updated, err := controller.EnrichMissingSummaries(db, blogName, limit)
+			if err != nil {
+				printError(err)
+				return markError(err)
+			}
+			color.New(color.FgGreen).Printf("Updated %d article summary/s\n", updated)
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&blogName, "blog", "b", "", "Only enrich articles from this blog")
+	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum number of missing-summary articles to inspect (0 = all)")
+	return cmd
+}
+
+func newRatingsCommand() *cobra.Command {
+	var asJSON bool
+	var blogName string
+	var missingUserScore bool
+	var assistantOnly bool
+	var minDisagreement int
+	var minDisagreementSet bool
+	cmd := &cobra.Command{
+		Use:   "ratings",
+		Short: "List stored article ratings.",
+		PreRunE: func(cmd *cobra.Command, args []string) error {
+			minDisagreementSet = cmd.Flags().Changed("min-disagreement")
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			db, err := storage.OpenDatabase("")
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			var minDisagreementPtr *int
+			if minDisagreementSet {
+				minDisagreementPtr = &minDisagreement
+			}
+			ratings, articlesByID, blogNames, err := controller.ListRatings(db, controller.RatingListOptions{
+				BlogName:         blogName,
+				MissingUserScore: missingUserScore,
+				AssistantOnly:    assistantOnly,
+				MinDisagreement:  minDisagreementPtr,
+			})
+			if err != nil {
+				printError(err)
+				return markError(err)
+			}
+			if asJSON {
+				type out struct {
+					ArticleID      int64      `json:"article_id"`
+					Title          string     `json:"title"`
+					Blog           string     `json:"blog"`
+					URL            string     `json:"url"`
+					AssistantScore *int       `json:"assistant_score,omitempty"`
+					UserScore      *int       `json:"user_score,omitempty"`
+					AssistantNote  string     `json:"assistant_note,omitempty"`
+					UserComment    string     `json:"user_comment,omitempty"`
+					UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+				}
+				output := make([]out, 0, len(ratings))
+				for _, rating := range ratings {
+					article := articlesByID[rating.ArticleID]
+					output = append(output, out{
+						ArticleID:      rating.ArticleID,
+						Title:          article.Title,
+						Blog:           blogNames[article.BlogID],
+						URL:            article.URL,
+						AssistantScore: rating.AssistantScore,
+						UserScore:      rating.UserScore,
+						AssistantNote:  rating.AssistantNote,
+						UserComment:    rating.UserComment,
+						UpdatedAt:      rating.UpdatedAt,
+					})
+				}
+				encoder := json.NewEncoder(os.Stdout)
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(output)
+			}
+
+			for _, rating := range ratings {
+				article := articlesByID[rating.ArticleID]
+				fmt.Printf("[%d] %s\n", rating.ArticleID, article.Title)
+				fmt.Printf("  Blog: %s\n", blogNames[article.BlogID])
+				fmt.Printf("  URL: %s\n", article.URL)
+				printRatingSummary(&rating, "  ")
+				fmt.Println()
+			}
+			if len(ratings) == 0 {
+				fmt.Println("No ratings stored.")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Output ratings as JSON")
+	cmd.Flags().StringVarP(&blogName, "blog", "b", "", "Filter ratings by blog name")
+	cmd.Flags().BoolVar(&missingUserScore, "missing-user-score", false, "Only show ratings with no user score")
+	cmd.Flags().BoolVar(&assistantOnly, "assistant-only", false, "Only show items with assistant data and no user feedback")
+	cmd.Flags().IntVar(&minDisagreement, "min-disagreement", 0, "Only show ratings where |assistant-user| >= N")
 	return cmd
 }
 
@@ -477,6 +785,52 @@ func printArticle(article model.Article, blogName string) {
 		fmt.Printf("       Published: %s\n", article.PublishedDate.Format("2006-01-02"))
 	}
 	fmt.Println()
+}
+
+func printRatingSummary(rating *model.ArticleRating, indent string) {
+	if rating == nil {
+		return
+	}
+	if rating.AssistantScore != nil {
+		fmt.Printf("%sAssistant score: %d\n", indent, *rating.AssistantScore)
+	}
+	if rating.UserScore != nil {
+		fmt.Printf("%sUser score: %d\n", indent, *rating.UserScore)
+	}
+	if rating.AssistantNote != "" {
+		fmt.Printf("%sAssistant note: %s\n", indent, rating.AssistantNote)
+	}
+	if rating.UserComment != "" {
+		fmt.Printf("%sUser comment: %s\n", indent, rating.UserComment)
+	}
+}
+
+func nilIfNoRatingAssistant(rating *model.ArticleRating) *int {
+	if rating == nil {
+		return nil
+	}
+	return rating.AssistantScore
+}
+
+func nilIfNoRatingUser(rating *model.ArticleRating) *int {
+	if rating == nil {
+		return nil
+	}
+	return rating.UserScore
+}
+
+func stringIfRatingAssistantNote(rating *model.ArticleRating) string {
+	if rating == nil {
+		return ""
+	}
+	return rating.AssistantNote
+}
+
+func stringIfRatingUserComment(rating *model.ArticleRating) string {
+	if rating == nil {
+		return ""
+	}
+	return rating.UserComment
 }
 
 func printError(err error) {

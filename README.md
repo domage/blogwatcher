@@ -9,6 +9,9 @@ A Go CLI tool to track blog articles, detect new posts, and manage read/unread s
 -   **Read/Unread Management** - Track which articles you've read
 -   **Blog Filtering** - View articles from specific blogs
 -   **Duplicate Prevention** - Never tracks the same article twice
+-   **Deterministic Review Queue** - Pull exact DB-backed candidate batches for assistant/human rating loops
+-   **Stored Ratings** - Save assistant and user scores/notes per article
+-   **Summary Backfill** - Rehydrate missing summaries for older articles from feed sources when still available
 -   **Colored CLI Output** - User-friendly terminal interface
 
 ## Installation
@@ -75,6 +78,43 @@ blogwatcher articles --all
 
 # List articles from a specific blog
 blogwatcher articles --blog "Tech Blog"
+
+# Show one article with stored rating metadata
+blogwatcher show 42 --json
+
+# Deterministic review queue for assistant scoring
+blogwatcher next --json
+blogwatcher candidates --limit 20 --unrated-only --json
+blogwatcher candidates --blog "Tech Blog" --include-read
+```
+
+### Rating Workflow
+
+```bash
+# Store assistant rating/note
+blogwatcher rate 42 --assistant-score 7 --assistant-note "Broadly relevant"
+
+# Later store human correction
+blogwatcher rate 42 --assistant-score 7 --user-score 4 --user-comment "Too generic"
+
+# Review ratings missing user feedback
+blogwatcher ratings --missing-user-score
+
+# Review assistant-only items
+blogwatcher ratings --assistant-only --json
+
+# Review bigger disagreements
+blogwatcher ratings --min-disagreement 3
+```
+
+### Summary Backfill
+
+```bash
+# Populate missing summaries for older articles when their feed still exposes descriptions
+blogwatcher enrich
+
+# Limit/scope the backfill
+blogwatcher enrich --blog "Tech Blog" --limit 50
 ```
 
 ### Managing Read Status
@@ -127,6 +167,7 @@ BlogWatcher stores data in SQLite at `~/.blogwatcher/blogwatcher.db`:
 
 -   **blogs** - Tracked blogs (name, URL, feed URL, scrape selector)
 -   **articles** - Discovered articles (title, URL, dates, read status)
+-   **article_ratings** - Assistant/user scores, notes, and timestamps tied to article IDs
 
 ## Development
 

@@ -22,10 +22,15 @@ func NewRootCommand() *cobra.Command {
 	rootCmd.AddCommand(newBlogsCommand())
 	rootCmd.AddCommand(newScanCommand())
 	rootCmd.AddCommand(newArticlesCommand())
+	rootCmd.AddCommand(newShowCommand())
+	rootCmd.AddCommand(newNextCommand())
+	rootCmd.AddCommand(newCandidatesCommand())
 	rootCmd.AddCommand(newReadCommand())
 	rootCmd.AddCommand(newReadAllCommand())
 	rootCmd.AddCommand(newUnreadCommand())
 	rootCmd.AddCommand(newRateCommand())
+	rootCmd.AddCommand(newRatingsCommand())
+	rootCmd.AddCommand(newEnrichCommand())
 	return rootCmd
 }
 

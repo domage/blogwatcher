@@ -43,8 +43,10 @@ Extend `blogwatcher` into a deterministic article review and rating system where
 - `articles --json`
 - `show <article_id> --json`
 - `next --json`
+- `candidates --limit N --blog X --unrated-only --include-read --json`
 - `rate <article_id> ...`
 - `ratings --json`
+- `enrich --blog X --limit N`
 
 ## First-Stage Workflow
 
@@ -60,20 +62,40 @@ Extend `blogwatcher` into a deterministic article review and rating system where
    - `user_comment`
 6. Future preference model is derived from accumulated rating history
 
+## Current Deterministic Review Commands
+
+### Candidate queue
+
+- `blogwatcher next --json`
+  - returns the next deterministic review item
+- `blogwatcher candidates --limit 20 --unrated-only --json`
+  - returns a deterministic batch from the DB-ordered queue
+- `blogwatcher candidates --blog "Example" --include-read --json`
+  - scopes queue selection without inventing metadata outside storage
+
+Each candidate payload is DB-backed and includes stored summary text when available.
+
+### Summary backfill
+
+- `blogwatcher enrich`
+  - parses configured/discovered feeds and fills missing `articles.summary` values when the feed still exposes them
+- `blogwatcher enrich --blog "Example" --limit 50`
+  - deterministic scoped backfill for older rows
+
+This is intentionally conservative: it only fills missing summaries from feed data matched by article URL.
+
+### Rating review filters
+
+- `blogwatcher ratings --missing-user-score`
+- `blogwatcher ratings --assistant-only`
+- `blogwatcher ratings --min-disagreement 3`
+- `blogwatcher ratings --blog "Example" --json`
+
+These support targeted review of assistant priors, missing human feedback, and large assistant/user disagreements.
+
 ## Near-Term Planned Improvements
 
-1. `candidates --limit N --blog X --json`
-   - deterministic batch retrieval for assistant pre-rating
-
-2. Summary refresh/backfill
-   - populate summaries for articles that were ingested before summary storage existed
-
-3. Rating review filters
-   - missing user score
-   - disagreement thresholds
-   - assistant-only items
-
-4. Stats/profile support
+1. Stats/profile support
    - agreement/disagreement metrics
    - queue counts
    - crude learned-signal summaries
@@ -95,4 +117,3 @@ Suggested UI areas:
 - No opaque ML model yet
 - No freeform assistant-driven sequencing
 - No chat-only workflow that bypasses database-backed item retrieval
-

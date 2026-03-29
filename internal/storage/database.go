@@ -361,6 +361,43 @@ func (db *Database) ListArticles(unreadOnly bool, blogID *int64) ([]model.Articl
 	return articles, rows.Err()
 }
 
+func (db *Database) ListArticlesMissingSummary(blogID *int64, limit int) ([]model.Article, error) {
+	query := `SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE (summary IS NULL OR TRIM(summary) = '')`
+	var args []interface{}
+	if blogID != nil {
+		query += " AND blog_id = ?"
+		args = append(args, *blogID)
+	}
+	query += " ORDER BY discovered_date DESC, id DESC"
+	if limit > 0 {
+		query += " LIMIT ?"
+		args = append(args, limit)
+	}
+
+	rows, err := db.conn.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var articles []model.Article
+	for rows.Next() {
+		article, err := scanArticle(rows)
+		if err != nil {
+			return nil, err
+		}
+		if article != nil {
+			articles = append(articles, *article)
+		}
+	}
+	return articles, rows.Err()
+}
+
+func (db *Database) UpdateArticleSummary(id int64, summary string) error {
+	_, err := db.conn.Exec(`UPDATE articles SET summary = ? WHERE id = ?`, nullIfEmpty(strings.TrimSpace(summary)), id)
+	return err
+}
+
 func (db *Database) MarkArticleRead(id int64) (bool, error) {
 	result, err := db.conn.Exec(`UPDATE articles SET is_read = 1 WHERE id = ?`, id)
 	if err != nil {
@@ -405,6 +442,26 @@ func (db *Database) UpsertArticleRating(rating model.ArticleRating) (model.Artic
 func (db *Database) GetArticleRatingByArticleID(articleID int64) (*model.ArticleRating, error) {
 	row := db.conn.QueryRow(`SELECT id, article_id, assistant_score, user_score, assistant_note, user_comment, created_at, updated_at FROM article_ratings WHERE article_id = ?`, articleID)
 	return scanArticleRating(row)
+}
+
+func (db *Database) ListArticleRatings() ([]model.ArticleRating, error) {
+	rows, err := db.conn.Query(`SELECT id, article_id, assistant_score, user_score, assistant_note, user_comment, created_at, updated_at FROM article_ratings ORDER BY updated_at DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ratings []model.ArticleRating
+	for rows.Next() {
+		rating, err := scanArticleRating(rows)
+		if err != nil {
+			return nil, err
+		}
+		if rating != nil {
+			ratings = append(ratings, *rating)
+		}
+	}
+	return ratings, rows.Err()
 }
 
 func (db *Database) MarkArticleUnread(id int64) (bool, error) {
@@ -469,12 +526,12 @@ func scanArticle(scanner interface{ Scan(dest ...any) error }) (*model.Article, 
 	}
 
 	article := &model.Article{
-		ID:     id,
-		BlogID: blogID,
-		Title:  title,
-		URL:    url,
+		ID:      id,
+		BlogID:  blogID,
+		Title:   title,
+		URL:     url,
 		Summary: summary.String,
-		IsRead: isRead,
+		IsRead:  isRead,
 	}
 	if publishedDate.Valid {
 		if parsed, err := parseTime(publishedDate.String); err == nil {

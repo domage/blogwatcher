@@ -546,6 +546,10 @@ func newRatingsCommand() *cobra.Command {
 	var assistantOnly bool
 	var minDisagreement int
 	var minDisagreementSet bool
+	var sortByDiff bool
+	var onlyProcessed bool
+	var onlyUnprocessed bool
+	var limit int
 	cmd := &cobra.Command{
 		Use:   "ratings",
 		Short: "List stored article ratings.",
@@ -563,6 +567,81 @@ func newRatingsCommand() *cobra.Command {
 			var minDisagreementPtr *int
 			if minDisagreementSet {
 				minDisagreementPtr = &minDisagreement
+			}
+			if sortByDiff || onlyProcessed || onlyUnprocessed || limit > 0 {
+				items, err := controller.ListRatingReviewItems(db, controller.RatingReviewOptions{
+					BlogName:        blogName,
+					Limit:           limit,
+					OnlyProcessed:   onlyProcessed,
+					OnlyUnprocessed: onlyUnprocessed,
+					SortByDiff:      sortByDiff,
+				})
+				if err != nil {
+					printError(err)
+					return markError(err)
+				}
+				if asJSON {
+					type out struct {
+						ArticleID      int64      `json:"article_id"`
+						Title          string     `json:"title"`
+						Blog           string     `json:"blog"`
+						URL            string     `json:"url"`
+						Summary        string     `json:"summary,omitempty"`
+						Published      *time.Time `json:"published,omitempty"`
+						Read           bool       `json:"read"`
+						AssistantScore *int       `json:"assistant_score,omitempty"`
+						UserScore      *int       `json:"user_score,omitempty"`
+						AssistantNote  string     `json:"assistant_note,omitempty"`
+						UserComment    string     `json:"user_comment,omitempty"`
+						Diff           int        `json:"diff"`
+						Processed      bool       `json:"processed"`
+						UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+					}
+					output := make([]out, 0, len(items))
+					for _, item := range items {
+						output = append(output, out{
+							ArticleID:      item.Article.ID,
+							Title:          item.Article.Title,
+							Blog:           item.Blog,
+							URL:            item.Article.URL,
+							Summary:        item.Article.Summary,
+							Published:      item.Article.PublishedDate,
+							Read:           item.Article.IsRead,
+							AssistantScore: item.Rating.AssistantScore,
+							UserScore:      item.Rating.UserScore,
+							AssistantNote:  item.Rating.AssistantNote,
+							UserComment:    item.Rating.UserComment,
+							Diff:           item.Diff,
+							Processed:      item.Processed,
+							UpdatedAt:      item.Rating.UpdatedAt,
+						})
+					}
+					encoder := json.NewEncoder(os.Stdout)
+					encoder.SetIndent("", "  ")
+					return encoder.Encode(output)
+				}
+
+				if len(items) == 0 {
+					fmt.Println("No ratings stored.")
+					return nil
+				}
+				for _, item := range items {
+					fmt.Printf("[%d] %s\n", item.Article.ID, item.Article.Title)
+					fmt.Printf("  Blog: %s\n", item.Blog)
+					fmt.Printf("  URL: %s\n", item.Article.URL)
+					if item.Article.Summary != "" {
+						fmt.Printf("  Summary: %s\n", item.Article.Summary)
+					}
+					fmt.Printf("  Diff: %d\n", item.Diff)
+					if item.Processed {
+						fmt.Printf("  Processed: yes\n")
+					} else {
+						fmt.Printf("  Processed: no\n")
+					}
+					printRatingSummary(&item.Rating, "  ")
+					fmt.Println()
+				}
+				return nil
 			}
 			ratings, articlesByID, blogNames, err := controller.ListRatings(db, controller.RatingListOptions{
 				BlogName:         blogName,
@@ -625,6 +704,10 @@ func newRatingsCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&missingUserScore, "missing-user-score", false, "Only show ratings with no user score")
 	cmd.Flags().BoolVar(&assistantOnly, "assistant-only", false, "Only show items with assistant data and no user feedback")
 	cmd.Flags().IntVar(&minDisagreement, "min-disagreement", 0, "Only show ratings where |assistant-user| >= N")
+	cmd.Flags().BoolVar(&sortByDiff, "sort-by-diff", false, "Sort by absolute difference between assistant and user scores")
+	cmd.Flags().BoolVar(&onlyProcessed, "processed-only", false, "Only show items with both assistant and user ratings/comments")
+	cmd.Flags().BoolVar(&onlyUnprocessed, "unprocessed-only", false, "Only show items that still need either assistant or user processing")
+	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum number of rating rows to return (0 = all)")
 	return cmd
 }
 

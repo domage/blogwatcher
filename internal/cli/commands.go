@@ -212,15 +212,6 @@ func newArticlesCommand() *cobra.Command {
 				printError(err)
 				return markError(err)
 			}
-			if len(articles) == 0 {
-				if showAll {
-					fmt.Println("No articles found.")
-				} else {
-					color.New(color.FgGreen).Println("No unread articles!")
-				}
-				return nil
-			}
-
 			if asJSON {
 				type articleOutput struct {
 					ID        int64      `json:"id"`
@@ -246,6 +237,14 @@ func newArticlesCommand() *cobra.Command {
 				encoder := json.NewEncoder(os.Stdout)
 				encoder.SetIndent("", "  ")
 				return encoder.Encode(output)
+			}
+			if len(articles) == 0 {
+				if showAll {
+					fmt.Println("No articles found.")
+				} else {
+					color.New(color.FgGreen).Println("No unread articles!")
+				}
+				return nil
 			}
 
 			label := "Unread articles"

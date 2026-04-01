@@ -361,6 +361,41 @@ func (db *Database) ListArticles(unreadOnly bool, blogID *int64) ([]model.Articl
 	return articles, rows.Err()
 }
 
+func (db *Database) ListArticlesSortedByScore(unreadOnly bool, blogID *int64) ([]model.Article, error) {
+	query := `
+		SELECT a.id, a.blog_id, a.title, a.url, a.summary, a.published_date, a.discovered_date, a.is_read
+		FROM articles a
+		LEFT JOIN article_ratings r ON r.article_id = a.id
+		WHERE 1=1`
+	var args []interface{}
+	if unreadOnly {
+		query += " AND a.is_read = 0"
+	}
+	if blogID != nil {
+		query += " AND a.blog_id = ?"
+		args = append(args, *blogID)
+	}
+	query += " ORDER BY r.assistant_score DESC NULLS LAST, a.discovered_date DESC"
+
+	rows, err := db.conn.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var articles []model.Article
+	for rows.Next() {
+		article, err := scanArticle(rows)
+		if err != nil {
+			return nil, err
+		}
+		if article != nil {
+			articles = append(articles, *article)
+		}
+	}
+	return articles, rows.Err()
+}
+
 func (db *Database) ListArticlesMissingSummary(blogID *int64, limit int) ([]model.Article, error) {
 	query := `SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE (summary IS NULL OR TRIM(summary) = '')`
 	var args []interface{}

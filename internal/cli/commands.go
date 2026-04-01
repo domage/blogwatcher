@@ -197,6 +197,7 @@ func newArticlesCommand() *cobra.Command {
 	var showAll bool
 	var blogName string
 	var asJSON bool
+	var sortByScore bool
 
 	cmd := &cobra.Command{
 		Use:   "articles",
@@ -207,7 +208,7 @@ func newArticlesCommand() *cobra.Command {
 				return err
 			}
 			defer db.Close()
-			articles, blogNames, err := controller.GetArticles(db, showAll, blogName)
+			articles, blogNames, err := controller.GetArticles(db, showAll, blogName, sortByScore)
 			if err != nil {
 				printError(err)
 				return markError(err)
@@ -262,6 +263,7 @@ func newArticlesCommand() *cobra.Command {
 	cmd.Flags().BoolVarP(&showAll, "all", "a", false, "Show all articles (including read)")
 	cmd.Flags().StringVarP(&blogName, "blog", "b", "", "Filter by blog name")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output articles as JSON")
+	cmd.Flags().BoolVar(&sortByScore, "sort-by-score", false, "Sort by assistant score descending (unrated last)")
 	return cmd
 }
 
@@ -755,7 +757,7 @@ func newReadAllCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			articles, blogNames, err := controller.GetArticles(db, false, blogName)
+			articles, blogNames, err := controller.GetArticles(db, false, blogName, false)
 			if err != nil {
 				printError(err)
 				return markError(err)

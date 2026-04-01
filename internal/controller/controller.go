@@ -81,7 +81,7 @@ func RemoveBlog(db *storage.Database, name string) error {
 	return err
 }
 
-func GetArticles(db *storage.Database, showAll bool, blogName string) ([]model.Article, map[int64]string, error) {
+func GetArticles(db *storage.Database, showAll bool, blogName string, sortByScore bool) ([]model.Article, map[int64]string, error) {
 	var blogID *int64
 	if blogName != "" {
 		blog, err := db.GetBlogByName(blogName)
@@ -95,6 +95,9 @@ func GetArticles(db *storage.Database, showAll bool, blogName string) ([]model.A
 	}
 
 	articles, err := db.ListArticles(!showAll, blogID)
+	if sortByScore && err == nil {
+		articles, err = db.ListArticlesSortedByScore(!showAll, blogID)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -225,7 +228,7 @@ func GetNextArticle(db *storage.Database, blogName string, unratedOnly bool, inc
 }
 
 func ListCandidates(db *storage.Database, limit int, blogName string, unratedOnly bool, includeRead bool) ([]Candidate, error) {
-	articles, blogNames, err := GetArticles(db, includeRead, blogName)
+	articles, blogNames, err := GetArticles(db, includeRead, blogName, false)
 	if err != nil {
 		return nil, err
 	}

@@ -110,6 +110,7 @@ func (db *Database) init() error {
 func (db *Database) migrate() error {
 	statements := []string{
 		`ALTER TABLE articles ADD COLUMN summary TEXT`,
+		`ALTER TABLE articles ADD COLUMN ai_annotation TEXT`,
 	}
 	for _, stmt := range statements {
 		if _, err := db.conn.Exec(stmt); err != nil {
@@ -272,12 +273,12 @@ func (db *Database) AddArticlesBulk(articles []model.Article) (int, error) {
 }
 
 func (db *Database) GetArticle(id int64) (*model.Article, error) {
-	row := db.conn.QueryRow(`SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE id = ?`, id)
+	row := db.conn.QueryRow(`SELECT id, blog_id, title, url, summary, ai_annotation, published_date, discovered_date, is_read FROM articles WHERE id = ?`, id)
 	return scanArticle(row)
 }
 
 func (db *Database) GetArticleByURL(url string) (*model.Article, error) {
-	row := db.conn.QueryRow(`SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE url = ?`, url)
+	row := db.conn.QueryRow(`SELECT id, blog_id, title, url, summary, ai_annotation, published_date, discovered_date, is_read FROM articles WHERE url = ?`, url)
 	return scanArticle(row)
 }
 
@@ -331,7 +332,7 @@ func (db *Database) GetExistingArticleURLs(urls []string) (map[string]struct{}, 
 }
 
 func (db *Database) ListArticles(unreadOnly bool, blogID *int64) ([]model.Article, error) {
-	query := `SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE 1=1`
+	query := `SELECT id, blog_id, title, url, summary, ai_annotation, published_date, discovered_date, is_read FROM articles WHERE 1=1`
 	var args []interface{}
 	if unreadOnly {
 		query += " AND is_read = 0"
@@ -363,7 +364,7 @@ func (db *Database) ListArticles(unreadOnly bool, blogID *int64) ([]model.Articl
 
 func (db *Database) ListArticlesSortedByScore(unreadOnly bool, blogID *int64) ([]model.Article, error) {
 	query := `
-		SELECT a.id, a.blog_id, a.title, a.url, a.summary, a.published_date, a.discovered_date, a.is_read
+		SELECT a.id, a.blog_id, a.title, a.url, a.summary, a.ai_annotation, a.published_date, a.discovered_date, a.is_read
 		FROM articles a
 		LEFT JOIN article_ratings r ON r.article_id = a.id
 		WHERE 1=1`
@@ -397,7 +398,7 @@ func (db *Database) ListArticlesSortedByScore(unreadOnly bool, blogID *int64) ([
 }
 
 func (db *Database) ListArticlesMissingSummary(blogID *int64, limit int) ([]model.Article, error) {
-	query := `SELECT id, blog_id, title, url, summary, published_date, discovered_date, is_read FROM articles WHERE (summary IS NULL OR TRIM(summary) = '')`
+	query := `SELECT id, blog_id, title, url, summary, ai_annotation, published_date, discovered_date, is_read FROM articles WHERE (summary IS NULL OR TRIM(summary) = '')`
 	var args []interface{}
 	if blogID != nil {
 		query += " AND blog_id = ?"
@@ -430,6 +431,11 @@ func (db *Database) ListArticlesMissingSummary(blogID *int64, limit int) ([]mode
 
 func (db *Database) UpdateArticleSummary(id int64, summary string) error {
 	_, err := db.conn.Exec(`UPDATE articles SET summary = ? WHERE id = ?`, nullIfEmpty(strings.TrimSpace(summary)), id)
+	return err
+}
+
+func (db *Database) UpdateArticleAIAnnotation(id int64, annotation string) error {
+	_, err := db.conn.Exec(`UPDATE articles SET ai_annotation = ? WHERE id = ?`, nullIfEmpty(strings.TrimSpace(annotation)), id)
 	return err
 }
 
@@ -549,11 +555,12 @@ func scanArticle(scanner interface{ Scan(dest ...any) error }) (*model.Article, 
 		title         string
 		url           string
 		summary       sql.NullString
+		aiAnnotation  sql.NullString
 		publishedDate sql.NullString
 		discovered    sql.NullString
 		isRead        bool
 	)
-	if err := scanner.Scan(&id, &blogID, &title, &url, &summary, &publishedDate, &discovered, &isRead); err != nil {
+	if err := scanner.Scan(&id, &blogID, &title, &url, &summary, &aiAnnotation, &publishedDate, &discovered, &isRead); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -561,12 +568,13 @@ func scanArticle(scanner interface{ Scan(dest ...any) error }) (*model.Article, 
 	}
 
 	article := &model.Article{
-		ID:      id,
-		BlogID:  blogID,
-		Title:   title,
-		URL:     url,
-		Summary: summary.String,
-		IsRead:  isRead,
+		ID:           id,
+		BlogID:       blogID,
+		Title:        title,
+		URL:          url,
+		Summary:      summary.String,
+		AIAnnotation: aiAnnotation.String,
+		IsRead:       isRead,
 	}
 	if publishedDate.Valid {
 		if parsed, err := parseTime(publishedDate.String); err == nil {

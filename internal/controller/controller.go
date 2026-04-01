@@ -400,3 +400,17 @@ func validateScore(score *int) error {
 	}
 	return nil
 }
+
+func AnnotateArticle(db *storage.Database, articleID int64, annotation string) (*model.Article, error) {
+	article, err := db.GetArticle(articleID)
+	if err != nil {
+		return nil, err
+	}
+	if article == nil {
+		return nil, ArticleNotFoundError{ID: articleID}
+	}
+	if err := db.UpdateArticleAIAnnotation(articleID, annotation); err != nil {
+		return nil, err
+	}
+	return db.GetArticle(articleID)
+}

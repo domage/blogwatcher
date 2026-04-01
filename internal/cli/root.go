@@ -31,6 +31,7 @@ func NewRootCommand() *cobra.Command {
 	rootCmd.AddCommand(newRateCommand())
 	rootCmd.AddCommand(newRatingsCommand())
 	rootCmd.AddCommand(newEnrichCommand())
+	rootCmd.AddCommand(newAnnotateCommand())
 	return rootCmd
 }
 

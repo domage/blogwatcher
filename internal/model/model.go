@@ -17,6 +17,7 @@ type Article struct {
 	Title          string
 	URL            string
 	Summary        string
+	AIAnnotation   string
 	PublishedDate  *time.Time
 	DiscoveredDate *time.Time
 	IsRead         bool

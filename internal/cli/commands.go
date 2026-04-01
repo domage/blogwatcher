@@ -215,24 +215,26 @@ func newArticlesCommand() *cobra.Command {
 			}
 			if asJSON {
 				type articleOutput struct {
-					ID        int64      `json:"id"`
-					Title     string     `json:"title"`
-					Blog      string     `json:"blog"`
-					URL       string     `json:"url"`
-					Summary   string     `json:"summary,omitempty"`
-					Published *time.Time `json:"published,omitempty"`
-					Read      bool       `json:"read"`
+					ID           int64      `json:"id"`
+					Title        string     `json:"title"`
+					Blog         string     `json:"blog"`
+					URL          string     `json:"url"`
+					Summary      string     `json:"summary,omitempty"`
+					AIAnnotation string     `json:"ai_annotation,omitempty"`
+					Published    *time.Time `json:"published,omitempty"`
+					Read         bool       `json:"read"`
 				}
 				output := make([]articleOutput, 0, len(articles))
 				for _, article := range articles {
 					output = append(output, articleOutput{
-						ID:        article.ID,
-						Title:     article.Title,
-						Blog:      blogNames[article.BlogID],
-						URL:       article.URL,
-						Summary:   article.Summary,
-						Published: article.PublishedDate,
-						Read:      article.IsRead,
+						ID:           article.ID,
+						Title:        article.Title,
+						Blog:         blogNames[article.BlogID],
+						URL:          article.URL,
+						Summary:      article.Summary,
+						AIAnnotation: article.AIAnnotation,
+						Published:    article.PublishedDate,
+						Read:         article.IsRead,
 					})
 				}
 				encoder := json.NewEncoder(os.Stdout)
@@ -355,6 +357,7 @@ func newShowCommand() *cobra.Command {
 					Blog           string               `json:"blog"`
 					URL            string               `json:"url"`
 					Summary        string               `json:"summary,omitempty"`
+					AIAnnotation   string               `json:"ai_annotation,omitempty"`
 					Published      *time.Time           `json:"published,omitempty"`
 					Read           bool                 `json:"read"`
 					AssistantScore *int                 `json:"assistant_score,omitempty"`
@@ -371,6 +374,7 @@ func newShowCommand() *cobra.Command {
 					Blog:           blog.Name,
 					URL:            article.URL,
 					Summary:        article.Summary,
+					AIAnnotation:   article.AIAnnotation,
 					Published:      article.PublishedDate,
 					Read:           article.IsRead,
 					AssistantScore: nilIfNoRatingAssistant(rating),
@@ -382,6 +386,10 @@ func newShowCommand() *cobra.Command {
 			}
 
 			printArticle(*article, blog.Name)
+			if article.AIAnnotation != "" {
+				fmt.Println("       AI Annotation:")
+				fmt.Printf("         %s\n", article.AIAnnotation)
+			}
 			if rating != nil {
 				fmt.Println("       Rating:")
 				if rating.AssistantScore != nil {
@@ -537,6 +545,38 @@ func newEnrichCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&blogName, "blog", "b", "", "Only enrich articles from this blog")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum number of missing-summary articles to inspect (0 = all)")
+	return cmd
+}
+
+func newAnnotateCommand() *cobra.Command {
+	var text string
+
+	cmd := &cobra.Command{
+		Use:   "annotate <article_id>",
+		Short: "Store an AI-generated annotation for an article.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			articleID, err := parseID(args[0])
+			if err != nil {
+				return err
+			}
+			db, err := storage.OpenDatabase("")
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			article, err := controller.AnnotateArticle(db, articleID, text)
+			if err != nil {
+				printError(err)
+				return markError(err)
+			}
+			color.New(color.FgGreen).Printf("Stored AI annotation for article %d\n", article.ID)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&text, "text", "", "AI annotation text")
+	_ = cmd.MarkFlagRequired("text")
 	return cmd
 }
 

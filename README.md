@@ -161,6 +161,24 @@ When RSS isn't available, provide a CSS selector that matches article links:
 --scrape-selector "#blog-posts a"     # Links inside blog-posts ID
 ```
 
+## Deployment (systemd timer)
+
+On the OpenClaw server, feed scanning runs as a systemd user timer (no agent, no tokens):
+
+```bash
+# Build and install binary
+go build -o ~/.local/bin/blogwatcher ./cmd/blogwatcher
+
+# Timer unit: ~/.config/systemd/user/blogwatcher-scan.timer (every 15 min)
+# Service unit: ~/.config/systemd/user/blogwatcher-scan.service
+
+# After code changes, rebuild:
+go build -o ~/.local/bin/blogwatcher ./cmd/blogwatcher
+
+# Check logs:
+journalctl --user -u blogwatcher-scan
+```
+
 ## Database
 
 BlogWatcher stores data in SQLite at `~/.blogwatcher/blogwatcher.db`:

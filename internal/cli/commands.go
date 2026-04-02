@@ -214,19 +214,30 @@ func newArticlesCommand() *cobra.Command {
 				return markError(err)
 			}
 			if asJSON {
+				type ratingOutput struct {
+					ID             int64  `json:"id"`
+					ArticleID      int64  `json:"article_id"`
+					AssistantScore *int   `json:"assistant_score"`
+					UserScore      *int   `json:"user_score"`
+					AssistantNote  string `json:"assistant_note,omitempty"`
+					UserComment    string `json:"user_comment,omitempty"`
+				}
 				type articleOutput struct {
-					ID           int64      `json:"id"`
-					Title        string     `json:"title"`
-					Blog         string     `json:"blog"`
-					URL          string     `json:"url"`
-					Summary      string     `json:"summary,omitempty"`
-					AIAnnotation string     `json:"ai_annotation,omitempty"`
-					Published    *time.Time `json:"published,omitempty"`
-					Read         bool       `json:"read"`
+					ID             int64         `json:"id"`
+					Title          string        `json:"title"`
+					Blog           string        `json:"blog"`
+					URL            string        `json:"url"`
+					Summary        string        `json:"summary,omitempty"`
+					AIAnnotation   string        `json:"ai_annotation,omitempty"`
+					Published      *time.Time    `json:"published,omitempty"`
+					Read           bool          `json:"read"`
+					AssistantScore *int          `json:"assistant_score"`
+					UserScore      *int          `json:"user_score"`
+					Rating         *ratingOutput `json:"rating,omitempty"`
 				}
 				output := make([]articleOutput, 0, len(articles))
 				for _, article := range articles {
-					output = append(output, articleOutput{
+					ao := articleOutput{
 						ID:           article.ID,
 						Title:        article.Title,
 						Blog:         blogNames[article.BlogID],
@@ -235,7 +246,21 @@ func newArticlesCommand() *cobra.Command {
 						AIAnnotation: article.AIAnnotation,
 						Published:    article.PublishedDate,
 						Read:         article.IsRead,
-					})
+					}
+					rating, _ := db.GetArticleRatingByArticleID(article.ID)
+					if rating != nil {
+						ao.AssistantScore = rating.AssistantScore
+						ao.UserScore = rating.UserScore
+						ao.Rating = &ratingOutput{
+							ID:             rating.ID,
+							ArticleID:      rating.ArticleID,
+							AssistantScore: rating.AssistantScore,
+							UserScore:      rating.UserScore,
+							AssistantNote:  rating.AssistantNote,
+							UserComment:    rating.UserComment,
+						}
+					}
+					output = append(output, ao)
 				}
 				encoder := json.NewEncoder(os.Stdout)
 				encoder.SetIndent("", "  ")

@@ -64,7 +64,53 @@ with open(out, 'w') as f:
     f.write('\n\n'.join(parts))
 PY
 
-node "$TTS" --format ogg --lang ru-RU --dry-run --out "$AUDIO" --text "$(cat "$TEXT")"
+CHUNKDIR=$(mktemp -d)
+cleanup() {
+  rm -rf "$CHUNKDIR"
+}
+trap cleanup EXIT
+
+python3 - << 'PY' "$TEXT" "$CHUNKDIR"
+import os, sys
+MAX_BYTES = 5000
+inp, outdir = sys.argv[1], sys.argv[2]
+with open(inp, encoding='utf-8') as f:
+    paragraphs = [p.strip() for p in f.read().split('\n\n') if p.strip()]
+
+chunks = []
+current = []
+current_bytes = 0
+for paragraph in paragraphs:
+    paragraph_bytes = len(paragraph.encode('utf-8'))
+    if paragraph_bytes > MAX_BYTES:
+        raise SystemExit(f"Paragraph exceeds Google TTS 5000-byte limit: {paragraph_bytes} bytes")
+    added_bytes = paragraph_bytes if not current else paragraph_bytes + len('\n\n'.encode('utf-8'))
+    if current and current_bytes + added_bytes > MAX_BYTES:
+        chunks.append('\n\n'.join(current))
+        current = [paragraph]
+        current_bytes = paragraph_bytes
+    else:
+        current.append(paragraph)
+        current_bytes += added_bytes
+if current:
+    chunks.append('\n\n'.join(current))
+
+if not chunks:
+    raise SystemExit('No narration chunks produced')
+
+for idx, chunk in enumerate(chunks, start=1):
+    path = os.path.join(outdir, f'chunk-{idx:02d}.txt')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(chunk)
+    print(f"chunk-{idx:02d}: {len(chunk.encode('utf-8'))} bytes")
+PY
+
+rm -f "$AUDIO"
+for chunk_text in "$CHUNKDIR"/chunk-*.txt; do
+  chunk_audio="${chunk_text%.txt}.ogg"
+  node "$TTS" --format ogg --lang ru-RU --dry-run --out "$chunk_audio" --text "$(cat "$chunk_text")"
+  cat "$chunk_audio" >> "$AUDIO"
+done
 
 if [ ! -x "$BOTBIN" ]; then
   /usr/bin/go build -o "$BOTBIN" ./cmd/blogwatcher-bot

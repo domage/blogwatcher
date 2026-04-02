@@ -25,7 +25,31 @@ go install github.com/Hyaxia/blogwatcher/cmd/blogwatcher@latest
 
 # Or build locally
 go build ./cmd/blogwatcher
+go build ./cmd/blogwatcher-bot
 ```
+
+## Telegram bot (donews_bot)
+
+Minimal Telegram bot UI over the existing blogwatcher database.
+
+Features in v1:
+- `/start` / `/menu`
+- `📰 Что нового`
+- `➡️ Следующие 10` (also marks the previous shown batch as read)
+- `✅ Отметить текущие как прочитанные`
+- inline buttons for `Mark all as read` and `Next`
+
+Run:
+
+```bash
+export BLOGWATCHER_TELEGRAM_TOKEN="<BotFather token>"
+go run ./cmd/blogwatcher-bot
+```
+
+Notes:
+- Uses the same default SQLite DB as `blogwatcher` (`~/.blogwatcher/blogwatcher.db`)
+- Reuses current ratings/read state infrastructure
+- Audio digest is intentionally not included yet
 
 Windows and Linux binaries are also available on the GitHub Releases page.
 

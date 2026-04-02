@@ -10,9 +10,13 @@ mkdir -p "$OUTDIR" "$ROOT/.bin"
 
 cd "$ROOT"
 
-JSON="$OUTDIR/articles-$(date -u +%Y%m%dT%H%M%SZ).json"
-TEXT="$OUTDIR/digest-$(date -u +%Y%m%dT%H%M%SZ).txt"
-AUDIO="$OUTDIR/digest-$(date -u +%Y%m%dT%H%M%SZ).ogg"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+JSON="$OUTDIR/articles-$STAMP.json"
+TEXT="$OUTDIR/digest-$STAMP.txt"
+AUDIO="$OUTDIR/digest-$STAMP.ogg"
+STATE_DIR="$ROOT/.state"
+STATE_FILE="$STATE_DIR/last-audio-digest.json"
+mkdir -p "$STATE_DIR"
 
 /home/ubuntu/.local/bin/blogwatcher articles --json --sort-by-score > /tmp/blogwatcher_articles.json
 python3 - << 'PY' "$JSON"
@@ -45,21 +49,66 @@ if [ "$COUNT" -lt 5 ]; then
   exit 0
 fi
 
-python3 - << 'PY' "$JSON" "$TEXT"
+BATCH_KEY=$(python3 - << 'PY' "$JSON"
+import hashlib, json, sys
+with open(sys.argv[1]) as f:
+    arts = json.load(f)
+raw = ','.join(str(a['id']) for a in arts)
+print(hashlib.sha256(raw.encode('utf-8')).hexdigest())
+PY
+)
+
+if [ -f "$STATE_FILE" ]; then
+  LAST_KEY=$(python3 - << 'PY' "$STATE_FILE"
 import json, sys
+with open(sys.argv[1]) as f:
+    data = json.load(f)
+print(data.get('batch_key',''))
+PY
+)
+  if [ "$LAST_KEY" = "$BATCH_KEY" ]; then
+    echo "Audio digest for this exact batch was already sent: $BATCH_KEY"
+    exit 0
+  fi
+fi
+
+python3 - << 'PY' "$JSON" "$TEXT"
+import json, re, sys
 inp, out = sys.argv[1], sys.argv[2]
 with open(inp) as f:
     arts = json.load(f)
-openers = [
-    "Сегодня пять историй — коротко и по делу.",
-    "Сегодня в дайджесте пять заметных историй — в основном про инфраструктуру, безопасность и AI.",
-]
-transitions = ["Отдельная история —", "Следующее —", "А тем временем,", "Ещё одно:", "И под конец —"]
-parts = [openers[1]]
-for i, a in enumerate(arts):
-    ann = a['annotation'].replace('\n\n', ' ').replace('\n', ' ').strip()
-    parts.append(f"{transitions[i]} {ann}")
-parts.append("На этом всё — полный список статей отправлен отдельно, и их можно сразу отметить прочитанными.")
+
+def simplify(text: str) -> str:
+    text = text.replace('\n\n', ' ').replace('\n', ' ')
+    text = re.sub(r'/sys/class/gpio', 'устаревший системный интерфейс', text)
+    text = re.sub(r'\bTLS\b', 'шифрованное соединение', text)
+    text = re.sub(r'\bMTProxy\b', 'прокси для Телеграма', text)
+    text = re.sub(r'\bRAG\b', 'поисковой надстройки для языковой модели', text)
+    text = re.sub(r'\bAI\b', 'искусственного интеллекта', text)
+    text = re.sub(r'\bLLM\b', 'языковой модели', text)
+    text = re.sub(r'\beBPF\b', 'низкоуровневому модулю в ядре Linux', text)
+    text = re.sub(r'\bQoS\b', 'приоритизации трафика', text)
+    text = re.sub(r'\bOpenStack Neutron\b', 'сетевом слое OpenStack', text)
+    text = re.sub(r'\bASP\.NET Core\b', 'серверном фреймворке Microsoft для веб-приложений', text)
+    text = re.sub(r'\bMaven\b', 'репозиторием Java-зависимостей', text)
+    text = re.sub(r'\bTauri\b', 'настольным приложением на веб-технологиях', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
+
+intro_templates = {
+    'BBCRussian': 'Срочная новость от BBC: «{title}».',
+    'Хабрахабр': 'Авторы статьи на Хабре «{title}» рассказывают следующее.',
+}
+
+parts = ['Сегодня в аудио-дайджесте пять историй — коротко и по делу.']
+for a in arts:
+    title = a['title'].replace('"', '«').replace("'", '’')
+    source = a.get('blog', '') or ''
+    intro = intro_templates.get(source, 'Новая история под заголовком «{title}».').format(title=title)
+    body = simplify(a['annotation'])
+    conclusion = 'Главный вывод здесь такой: материал стоит внимания именно из-за практических последствий и понятного объяснения сути.'
+    parts.append(f"{intro} {body} {conclusion}")
+parts.append('На этом всё. Полный список статей придёт отдельным сообщением, и их можно будет сразу отметить прочитанными.')
 with open(out, 'w') as f:
     f.write('\n\n'.join(parts))
 PY
@@ -117,4 +166,30 @@ if [ ! -x "$BOTBIN" ]; then
 fi
 
 "$BOTBIN" send-audio-digest --audio "$AUDIO" --articles-json "$JSON"
-echo "Sent audio digest: $AUDIO"
+
+python3 - << 'PY' "$JSON" "$STATE_FILE" "$BATCH_KEY" "$STAMP"
+import json, sys
+articles_path, state_path, batch_key, stamp = sys.argv[1:5]
+with open(articles_path) as f:
+    arts = json.load(f)
+state = {
+    'batch_key': batch_key,
+    'sent_at': stamp,
+    'article_ids': [a['id'] for a in arts],
+}
+with open(state_path, 'w') as f:
+    json.dump(state, f, ensure_ascii=False, indent=2)
+PY
+
+for article_id in $(python3 - << 'PY' "$JSON"
+import json, sys
+with open(sys.argv[1]) as f:
+    arts = json.load(f)
+for a in arts:
+    print(a['id'])
+PY
+); do
+  /home/ubuntu/.local/bin/blogwatcher read "$article_id" >/dev/null
+done
+
+echo "Sent audio digest and marked articles read: $AUDIO"

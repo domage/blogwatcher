@@ -31,6 +31,7 @@ type app struct {
 }
 
 const telegramTokenSecretID = "c2fa64fa-65bc-4f03-b40d-b42000b1d176"
+const allowedTelegramUserID int64 = 134228755
 
 func main() {
 	token, err := getTelegramToken()
@@ -80,6 +81,11 @@ func main() {
 }
 
 func (a *app) handleMessage(msg *tgbotapi.Message) {
+	if msg.From == nil || msg.From.ID != allowedTelegramUserID {
+		a.sendText(msg.Chat.ID, "Unauthorized.")
+		return
+	}
+
 	text := strings.TrimSpace(msg.Text)
 	switch text {
 	case "/start", "/menu":
@@ -96,6 +102,11 @@ func (a *app) handleMessage(msg *tgbotapi.Message) {
 }
 
 func (a *app) handleCallback(q *tgbotapi.CallbackQuery) {
+	if q.From.ID != allowedTelegramUserID {
+		a.answerCallback(q.ID, "Unauthorized")
+		return
+	}
+
 	data := q.Data
 	chatID := q.Message.Chat.ID
 

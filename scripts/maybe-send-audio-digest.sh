@@ -95,18 +95,57 @@ def simplify(text: str) -> str:
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
+def sentence_split(text: str):
+    parts = re.split(r'(?<=[\.!?…])\s+', text.strip())
+    return [p.strip(' .') for p in parts if p.strip()]
+
+def make_conclusion(annotation: str, idx: int) -> str:
+    text = simplify(annotation)
+    sents = sentence_split(text)
+    candidates = []
+    markers = [
+        'главный вывод', 'практический вывод', 'это значит', 'это важно', 'поэтому',
+        'ключевая мысль', 'итог', 'в результате', 'практически', 'смысл в том',
+        'речь идет', 'речь идёт', 'это не', 'важно для', 'полезна тем', 'показывает'
+    ]
+    for s in sents:
+        low = s.lower()
+        if any(m in low for m in markers):
+            candidates.append(s)
+    if not candidates and sents:
+        candidates.append(sents[-1])
+    if not candidates:
+        candidates.append(text[:180])
+    core = candidates[0].strip()
+    core = re.sub(r'^(статья|автор|авторы|материал)\s+(показывает|показывают|разбирает|разбирают|полезна|полезен)\s*,?\s*', '', core, flags=re.I)
+    core = re.sub(r'^(главный вывод здесь такой:|практический вывод в том, что|ключевая мысль в том, что|если сжать смысл до одной мысли, то)\s*', '', core, flags=re.I)
+    core = core[:220].rstrip(' ,;:')
+    if not core:
+        core = 'здесь важен сам практический вывод и его последствия'
+    lead_ins = [
+        'Главный вывод здесь такой: ',
+        'Если сжать смысл до одной мысли, то ',
+        'Практически это означает вот что: ',
+        'По сути, статья показывает одну важную вещь: ',
+        'Ключевая мысль тут в том, что ',
+    ]
+    lead = lead_ins[idx % len(lead_ins)]
+    if not core.endswith(('.', '!', '?', '…')):
+        core += '.'
+    return lead + core[0].lower() + core[1:] if core and core[0].isupper() else lead + core
+
 intro_templates = {
     'BBCRussian': 'Срочная новость от BBC: «{title}».',
     'Хабрахабр': 'Авторы статьи на Хабре «{title}» рассказывают следующее.',
 }
 
 parts = ['Сегодня в аудио-дайджесте пять историй — коротко и по делу.']
-for a in arts:
+for idx, a in enumerate(arts):
     title = a['title'].replace('"', '«').replace("'", '’')
     source = a.get('blog', '') or ''
     intro = intro_templates.get(source, 'Новая история под заголовком «{title}».').format(title=title)
     body = simplify(a['annotation'])
-    conclusion = 'Главный вывод здесь такой: материал стоит внимания именно из-за практических последствий и понятного объяснения сути.'
+    conclusion = make_conclusion(a['annotation'], idx)
     parts.append(f"{intro} {body} {conclusion}")
 parts.append('На этом всё. Полный список статей придёт отдельным сообщением, и их можно будет сразу отметить прочитанными.')
 with open(out, 'w') as f:

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
 	"sort"
 	"strconv"
@@ -18,7 +19,6 @@ import (
 	"github.com/Hyaxia/blogwatcher/internal/storage"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
-
 type batchState struct {
 	ArticleIDs []int64
 }
@@ -30,10 +30,12 @@ type app struct {
 	batches map[int64]batchState
 }
 
+const telegramTokenSecretID = "c2fa64fa-65bc-4f03-b40d-b42000b1d176"
+
 func main() {
-	token := strings.TrimSpace(os.Getenv("BLOGWATCHER_TELEGRAM_TOKEN"))
-	if token == "" {
-		log.Fatal("BLOGWATCHER_TELEGRAM_TOKEN is required")
+	token, err := getTelegramToken()
+	if err != nil {
+		log.Fatalf("telegram token: %v", err)
 	}
 
 	db, err := storage.OpenDatabase("")
@@ -251,6 +253,40 @@ func cleanURL(u string) string {
 		return u[:idx]
 	}
 	return u
+}
+
+func getTelegramToken() (string, error) {
+	if token := strings.TrimSpace(os.Getenv("BLOGWATCHER_TELEGRAM_TOKEN")); token != "" {
+		return token, nil
+	}
+
+	cmd := exec.Command("bash", "-lc", fmt.Sprintf("export $(cat ~/.config/openclaw/env) >/dev/null 2>&1; bws secret get %s --output json", telegramTokenSecretID))
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to read token from bws secret %s: %w", telegramTokenSecretID, err)
+	}
+
+	text := string(out)
+	marker := "\"value\":"
+	idx := strings.Index(text, marker)
+	if idx < 0 {
+		return "", fmt.Errorf("bws output missing value field")
+	}
+	valuePart := text[idx+len(marker):]
+	firstQuote := strings.Index(valuePart, "\"")
+	if firstQuote < 0 {
+		return "", fmt.Errorf("bws output malformed (opening quote)")
+	}
+	valuePart = valuePart[firstQuote+1:]
+	secondQuote := strings.Index(valuePart, "\"")
+	if secondQuote < 0 {
+		return "", fmt.Errorf("bws output malformed (closing quote)")
+	}
+	token := strings.TrimSpace(valuePart[:secondQuote])
+	if token == "" {
+		return "", fmt.Errorf("empty token from bws")
+	}
+	return token, nil
 }
 
 func init() {

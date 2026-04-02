@@ -42,6 +42,15 @@ Features in v1:
 Run:
 
 ```bash
+go run ./cmd/blogwatcher-bot
+```
+
+By default the bot loads its Telegram token from Bitwarden Secrets Manager secret:
+- `c2fa64fa-65bc-4f03-b40d-b42000b1d176`
+
+Optional override:
+
+```bash
 export BLOGWATCHER_TELEGRAM_TOKEN="<BotFather token>"
 go run ./cmd/blogwatcher-bot
 ```

@@ -200,11 +200,15 @@ for chunk_text in "$CHUNKDIR"/chunk-*.txt; do
   cat "$chunk_audio" >> "$AUDIO"
 done
 
-if [ ! -x "$BOTBIN" ]; then
-  /usr/bin/go build -o "$BOTBIN" ./cmd/blogwatcher-bot
-fi
+# Always rebuild the delivery helper so cron does not use a stale binary.
+/usr/bin/go build -o "$BOTBIN" ./cmd/blogwatcher-bot
 
-"$BOTBIN" send-audio-digest --audio "$AUDIO" --articles-json "$JSON"
+SEND_LOG="$OUTDIR/send-$STAMP.log"
+if ! "$BOTBIN" send-audio-digest --audio "$AUDIO" --articles-json "$JSON" >"$SEND_LOG" 2>&1; then
+  echo "send-audio-digest failed; see $SEND_LOG" >&2
+  cat "$SEND_LOG" >&2 || true
+  exit 1
+fi
 
 python3 - << 'PY' "$JSON" "$STATE_FILE" "$BATCH_KEY" "$STAMP"
 import json, sys

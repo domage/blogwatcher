@@ -261,7 +261,10 @@ func ListCandidates(db *storage.Database, limit int, blogName string, unratedOnl
 		if err != nil {
 			return nil, err
 		}
-		if unratedOnly && rating != nil {
+		// "Unrated" now means: no score yet. A row in article_ratings with
+		// only a category (no assistant_score, no user_score) is still
+		// unrated and should be picked up by the news-ranker.
+		if unratedOnly && rating != nil && (rating.AssistantScore != nil || rating.UserScore != nil) {
 			continue
 		}
 		candidates = append(candidates, Candidate{Article: article, Blog: blogNames[article.BlogID], Rating: rating})

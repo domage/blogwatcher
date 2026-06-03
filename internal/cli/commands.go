@@ -530,6 +530,7 @@ func newCandidatesCommand() *cobra.Command {
 	var blogName string
 	var unratedOnly bool
 	var includeRead bool
+	var includeRated bool
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "candidates",
@@ -541,7 +542,9 @@ func newCandidatesCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			candidates, err := controller.ListCandidates(db, limit, blogName, unratedOnly, includeRead)
+			// --include-rated overrides --unrated-only (use for re-scoring)
+			effectiveUnratedOnly := unratedOnly && !includeRated
+			candidates, err := controller.ListCandidates(db, limit, blogName, effectiveUnratedOnly, includeRead)
 			if err != nil {
 				printError(err)
 				return markError(err)
@@ -566,6 +569,7 @@ func newCandidatesCommand() *cobra.Command {
 	cmd.Flags().StringVarP(&blogName, "blog", "b", "", "Filter by blog name")
 	cmd.Flags().BoolVar(&unratedOnly, "unrated-only", true, "Only return unrated articles")
 	cmd.Flags().BoolVar(&includeRead, "include-read", false, "Include read articles in the candidate set")
+	cmd.Flags().BoolVar(&includeRated, "include-rated", false, "Include already-rated articles (overrides --unrated-only; use for re-scoring)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output candidates as JSON")
 	return cmd
 }

@@ -176,15 +176,17 @@ func (a *app) sendMenu(chatID int64) {
 
 func (a *app) sendCategoryMenu(chatID int64) {
 	rows := make([][]tgbotapi.InlineKeyboardButton, 0, len(model.ValidCategories)/2+1)
-	row := make([]tgbotapi.InlineKeyboardButton, 0, 2)
 	for _, c := range model.ValidCategories {
 		emoji, _ := model.CategoryEmoji[c]
 		label, _ := model.CategoryLabel[c]
 		btn := tgbotapi.NewInlineKeyboardButtonData(emoji+" "+label, "cat:"+c)
-		row = append(row, btn)
-		if len(row) == 2 { rows = append(rows, row); row = row[:0] }
+		// Pair with the previous row when we have an odd one to balance
+		if n := len(rows); n > 0 && len(rows[n-1]) == 1 {
+			rows[n-1] = append(rows[n-1], btn)
+			continue
+		}
+		rows = append(rows, []tgbotapi.InlineKeyboardButton{btn})
 	}
-	if len(row) > 0 { rows = append(rows, row) }
 	rows = append(rows, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData("📰 Все категории", "cat_all")))
 	msg := tgbotapi.NewMessage(chatID, "🗂 Выбери категорию:")
 	msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(rows...)

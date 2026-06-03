@@ -114,10 +114,10 @@ func TestListCandidatesAndRatingFilters(t *testing.T) {
 	newer := time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC)
 	a1, _ := db.AddArticle(model.Article{BlogID: blog.ID, Title: "Older", URL: "https://example.com/1", DiscoveredDate: &older})
 	a2, _ := db.AddArticle(model.Article{BlogID: blog.ID, Title: "Newer", URL: "https://example.com/2", DiscoveredDate: &newer})
-	if _, err := RateArticle(db, a2.ID, intPtr(8), nil, "good", ""); err != nil {
+	if _, err := RateArticle(db, a2.ID, intPtr(8), nil, "good", "", "", ""); err != nil {
 		t.Fatalf("rate article 2: %v", err)
 	}
-	if _, err := RateArticle(db, a1.ID, intPtr(2), intPtr(8), "", ""); err != nil {
+	if _, err := RateArticle(db, a1.ID, intPtr(2), intPtr(8), "", "", "", ""); err != nil {
 		t.Fatalf("rate article 1: %v", err)
 	}
 

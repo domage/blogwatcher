@@ -221,6 +221,8 @@ func newArticlesCommand() *cobra.Command {
 					UserScore      *int   `json:"user_score"`
 					AssistantNote  string `json:"assistant_note,omitempty"`
 					UserComment    string `json:"user_comment,omitempty"`
+					Category       string `json:"category,omitempty"`
+					Tags           string `json:"tags,omitempty"`
 				}
 				type articleOutput struct {
 					ID             int64         `json:"id"`
@@ -258,6 +260,8 @@ func newArticlesCommand() *cobra.Command {
 							UserScore:      rating.UserScore,
 							AssistantNote:  rating.AssistantNote,
 							UserComment:    rating.UserComment,
+							Category:       rating.Category,
+							Tags:           rating.Tags,
 						}
 					}
 					output = append(output, ao)
@@ -301,6 +305,8 @@ func newRateCommand() *cobra.Command {
 	var userScoreSet bool
 	var assistantNote string
 	var userComment string
+	var category string
+	var tags string
 
 	cmd := &cobra.Command{
 		Use:                "rate <article_id>",
@@ -327,12 +333,16 @@ func newRateCommand() *cobra.Command {
 				userScorePtr = &userScore
 			}
 
-			rating, err := controller.RateArticle(db, articleID, assistantScorePtr, userScorePtr, assistantNote, userComment)
+			rating, err := controller.RateArticle(db, articleID, assistantScorePtr, userScorePtr, assistantNote, userComment, category, tags)
 			if err != nil {
 				printError(err)
 				return markError(err)
 			}
-			color.New(color.FgGreen).Printf("Stored rating for article %d\n", rating.ArticleID)
+			categoryHint := ""
+			if rating.Category != "" {
+				categoryHint = fmt.Sprintf(" [cat=%s]", rating.Category)
+			}
+			color.New(color.FgGreen).Printf("Stored rating for article %d%s\n", rating.ArticleID, categoryHint)
 			return nil
 		},
 	}
@@ -340,6 +350,8 @@ func newRateCommand() *cobra.Command {
 	cmd.Flags().IntVar(&userScore, "user-score", 0, "User score (0-10)")
 	cmd.Flags().StringVar(&assistantNote, "assistant-note", "", "Assistant note")
 	cmd.Flags().StringVar(&userComment, "user-comment", "", "User comment")
+	cmd.Flags().StringVar(&category, "category", "", fmt.Sprintf("Category (one of: %s)", strings.Join(model.ValidCategories, ", ")))
+	cmd.Flags().StringVar(&tags, "tag", "", "Comma-separated tags (e.g. \"k8s,observability\")")
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		assistantScoreSet = cmd.Flags().Changed("assistant-score")
 		userScoreSet = cmd.Flags().Changed("user-score")
@@ -422,6 +434,18 @@ func newShowCommand() *cobra.Command {
 				}
 				if rating.UserScore != nil {
 					fmt.Printf("         User score: %d\n", *rating.UserScore)
+				}
+				if rating.Category != "" {
+					emoji, _ := model.CategoryEmoji[rating.Category]
+					label, _ := model.CategoryLabel[rating.Category]
+					if emoji != "" && label != "" {
+						fmt.Printf("         Category: %s %s (%s)\n", emoji, label, rating.Category)
+					} else {
+						fmt.Printf("         Category: %s\n", rating.Category)
+					}
+				}
+				if rating.Tags != "" {
+					fmt.Printf("         Tags: %s\n", rating.Tags)
 				}
 				if rating.AssistantNote != "" {
 					fmt.Printf("         Assistant note: %s\n", rating.AssistantNote)
@@ -659,6 +683,8 @@ func newRatingsCommand() *cobra.Command {
 						UserScore      *int       `json:"user_score,omitempty"`
 						AssistantNote  string     `json:"assistant_note,omitempty"`
 						UserComment    string     `json:"user_comment,omitempty"`
+						Category       string     `json:"category,omitempty"`
+						Tags           string     `json:"tags,omitempty"`
 						Diff           int        `json:"diff"`
 						Processed      bool       `json:"processed"`
 						UpdatedAt      *time.Time `json:"updated_at,omitempty"`
@@ -677,6 +703,8 @@ func newRatingsCommand() *cobra.Command {
 							UserScore:      item.Rating.UserScore,
 							AssistantNote:  item.Rating.AssistantNote,
 							UserComment:    item.Rating.UserComment,
+							Category:       item.Rating.Category,
+							Tags:           item.Rating.Tags,
 							Diff:           item.Diff,
 							Processed:      item.Processed,
 							UpdatedAt:      item.Rating.UpdatedAt,
@@ -729,6 +757,8 @@ func newRatingsCommand() *cobra.Command {
 					UserScore      *int       `json:"user_score,omitempty"`
 					AssistantNote  string     `json:"assistant_note,omitempty"`
 					UserComment    string     `json:"user_comment,omitempty"`
+					Category       string     `json:"category,omitempty"`
+					Tags           string     `json:"tags,omitempty"`
 					UpdatedAt      *time.Time `json:"updated_at,omitempty"`
 				}
 				output := make([]out, 0, len(ratings))
@@ -743,6 +773,8 @@ func newRatingsCommand() *cobra.Command {
 						UserScore:      rating.UserScore,
 						AssistantNote:  rating.AssistantNote,
 						UserComment:    rating.UserComment,
+						Category:       rating.Category,
+						Tags:           rating.Tags,
 						UpdatedAt:      rating.UpdatedAt,
 					})
 				}
@@ -943,6 +975,18 @@ func printRatingSummary(rating *model.ArticleRating, indent string) {
 	}
 	if rating.UserScore != nil {
 		fmt.Printf("%sUser score: %d\n", indent, *rating.UserScore)
+	}
+	if rating.Category != "" {
+		emoji, ok := model.CategoryEmoji[rating.Category]
+		label, labelOK := model.CategoryLabel[rating.Category]
+		if ok && labelOK {
+			fmt.Printf("%sCategory: %s %s (%s)\n", indent, emoji, label, rating.Category)
+		} else {
+			fmt.Printf("%sCategory: %s\n", indent, rating.Category)
+		}
+	}
+	if rating.Tags != "" {
+		fmt.Printf("%sTags: %s\n", indent, rating.Tags)
 	}
 	if rating.AssistantNote != "" {
 		fmt.Printf("%sAssistant note: %s\n", indent, rating.AssistantNote)

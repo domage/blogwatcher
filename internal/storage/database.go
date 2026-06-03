@@ -111,6 +111,8 @@ func (db *Database) migrate() error {
 	statements := []string{
 		`ALTER TABLE articles ADD COLUMN summary TEXT`,
 		`ALTER TABLE articles ADD COLUMN ai_annotation TEXT`,
+		`ALTER TABLE article_ratings ADD COLUMN category TEXT`,
+		`ALTER TABLE article_ratings ADD COLUMN tags TEXT`,
 	}
 	for _, stmt := range statements {
 		if _, err := db.conn.Exec(stmt); err != nil {
@@ -453,19 +455,23 @@ func (db *Database) MarkArticleRead(id int64) (bool, error) {
 
 func (db *Database) UpsertArticleRating(rating model.ArticleRating) (model.ArticleRating, error) {
 	_, err := db.conn.Exec(
-		`INSERT INTO article_ratings (article_id, assistant_score, user_score, assistant_note, user_comment, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		`INSERT INTO article_ratings (article_id, assistant_score, user_score, assistant_note, user_comment, category, tags, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		 ON CONFLICT(article_id) DO UPDATE SET
 		   assistant_score = excluded.assistant_score,
 		   user_score = excluded.user_score,
 		   assistant_note = excluded.assistant_note,
 		   user_comment = excluded.user_comment,
+		   category = excluded.category,
+		   tags = excluded.tags,
 		   updated_at = CURRENT_TIMESTAMP`,
 		rating.ArticleID,
 		nullIfNilInt(rating.AssistantScore),
 		nullIfNilInt(rating.UserScore),
 		nullIfEmpty(rating.AssistantNote),
 		nullIfEmpty(rating.UserComment),
+		nullIfEmpty(rating.Category),
+		nullIfEmpty(rating.Tags),
 	)
 	if err != nil {
 		return rating, err
@@ -481,12 +487,12 @@ func (db *Database) UpsertArticleRating(rating model.ArticleRating) (model.Artic
 }
 
 func (db *Database) GetArticleRatingByArticleID(articleID int64) (*model.ArticleRating, error) {
-	row := db.conn.QueryRow(`SELECT id, article_id, assistant_score, user_score, assistant_note, user_comment, created_at, updated_at FROM article_ratings WHERE article_id = ?`, articleID)
+	row := db.conn.QueryRow(`SELECT id, article_id, assistant_score, user_score, assistant_note, user_comment, category, tags, created_at, updated_at FROM article_ratings WHERE article_id = ?`, articleID)
 	return scanArticleRating(row)
 }
 
 func (db *Database) ListArticleRatings() ([]model.ArticleRating, error) {
-	rows, err := db.conn.Query(`SELECT id, article_id, assistant_score, user_score, assistant_note, user_comment, created_at, updated_at FROM article_ratings ORDER BY updated_at DESC, id DESC`)
+	rows, err := db.conn.Query(`SELECT id, article_id, assistant_score, user_score, assistant_note, user_comment, category, tags, created_at, updated_at FROM article_ratings ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -598,10 +604,12 @@ func scanArticleRating(scanner interface{ Scan(dest ...any) error }) (*model.Art
 		userScore      sql.NullInt64
 		assistantNote  sql.NullString
 		userComment    sql.NullString
+		category       sql.NullString
+		tags           sql.NullString
 		createdAt      sql.NullString
 		updatedAt      sql.NullString
 	)
-	if err := scanner.Scan(&id, &articleID, &assistantScore, &userScore, &assistantNote, &userComment, &createdAt, &updatedAt); err != nil {
+	if err := scanner.Scan(&id, &articleID, &assistantScore, &userScore, &assistantNote, &userComment, &category, &tags, &createdAt, &updatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -613,6 +621,8 @@ func scanArticleRating(scanner interface{ Scan(dest ...any) error }) (*model.Art
 		ArticleID:     articleID,
 		AssistantNote: assistantNote.String,
 		UserComment:   userComment.String,
+		Category:      category.String,
+		Tags:          tags.String,
 	}
 	if assistantScore.Valid {
 		value := int(assistantScore.Int64)

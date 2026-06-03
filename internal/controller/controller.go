@@ -175,7 +175,7 @@ func MarkArticleUnread(db *storage.Database, articleID int64) (model.Article, er
 	return *article, nil
 }
 
-func RateArticle(db *storage.Database, articleID int64, assistantScore *int, userScore *int, assistantNote string, userComment string) (model.ArticleRating, error) {
+func RateArticle(db *storage.Database, articleID int64, assistantScore *int, userScore *int, assistantNote string, userComment string, category string, tags string) (model.ArticleRating, error) {
 	article, err := db.GetArticle(articleID)
 	if err != nil {
 		return model.ArticleRating{}, err
@@ -191,12 +191,35 @@ func RateArticle(db *storage.Database, articleID int64, assistantScore *int, use
 		return model.ArticleRating{}, err
 	}
 
+	category = strings.TrimSpace(category)
+	if category != "" && !model.IsValidCategory(category) {
+		return model.ArticleRating{}, fmt.Errorf("invalid category %q: must be one of %v", category, model.ValidCategories)
+	}
+
+	// Preserve existing category/tags when caller passes an empty string
+	// (so re-rating without --category does not wipe the classification).
+	finalCategory := category
+	finalTags := strings.TrimSpace(tags)
+	if category == "" || tags == "" {
+		existing, _ := db.GetArticleRatingByArticleID(articleID)
+		if existing != nil {
+			if category == "" {
+				finalCategory = existing.Category
+			}
+			if tags == "" {
+				finalTags = existing.Tags
+			}
+		}
+	}
+
 	rating := model.ArticleRating{
 		ArticleID:      articleID,
 		AssistantScore: assistantScore,
 		UserScore:      userScore,
 		AssistantNote:  strings.TrimSpace(assistantNote),
 		UserComment:    strings.TrimSpace(userComment),
+		Category:       finalCategory,
+		Tags:           finalTags,
 	}
 	return db.UpsertArticleRating(rating)
 }

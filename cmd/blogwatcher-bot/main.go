@@ -175,11 +175,17 @@ func (a *app) sendMenu(chatID int64) {
 }
 
 func (a *app) sendCategoryMenu(chatID int64) {
+	counts, err := a.db.CountUnreadByCategory()
+	if err != nil { a.sendText(chatID, fmt.Sprintf("Ошибка подсчёта: %v", err)); return }
+	totalUnread := 0
+	for _, n := range counts { totalUnread += n }
 	rows := make([][]tgbotapi.InlineKeyboardButton, 0, len(model.ValidCategories)/2+1)
 	for _, c := range model.ValidCategories {
 		emoji, _ := model.CategoryEmoji[c]
 		label, _ := model.CategoryLabel[c]
-		btn := tgbotapi.NewInlineKeyboardButtonData(emoji+" "+label, "cat:"+c)
+		n := counts[c]
+		text := fmt.Sprintf("%s %s (%d)", emoji, label, n)
+		btn := tgbotapi.NewInlineKeyboardButtonData(text, "cat:"+c)
 		// Pair with the previous row when we have an odd one to balance
 		if n := len(rows); n > 0 && len(rows[n-1]) == 1 {
 			rows[n-1] = append(rows[n-1], btn)
@@ -187,8 +193,9 @@ func (a *app) sendCategoryMenu(chatID int64) {
 		}
 		rows = append(rows, []tgbotapi.InlineKeyboardButton{btn})
 	}
-	rows = append(rows, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData("📰 Все категории", "cat_all")))
-	msg := tgbotapi.NewMessage(chatID, "🗂 Выбери категорию:")
+	rows = append(rows, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(fmt.Sprintf("📰 Все категории (%d)", totalUnread), "cat_all")))
+	header := fmt.Sprintf("🗂 Выбери категорию (непрочитанных: %d):", totalUnread)
+	msg := tgbotapi.NewMessage(chatID, header)
 	msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(rows...)
 	_, _ = a.bot.Send(msg)
 }

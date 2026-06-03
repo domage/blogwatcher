@@ -511,6 +511,33 @@ func (db *Database) ListArticleRatings() ([]model.ArticleRating, error) {
 	return ratings, rows.Err()
 }
 
+// CountUnreadByCategory returns a map[category_slug]count of unread
+// articles that have been classified. Articles without a category are
+// not counted (use the "all" path for those).
+func (db *Database) CountUnreadByCategory() (map[string]int, error) {
+	rows, err := db.conn.Query(`
+		SELECT r.category, COUNT(a.id)
+		FROM articles a
+		JOIN article_ratings r ON r.article_id = a.id
+		WHERE a.is_read = 0 AND r.category IS NOT NULL AND r.category != ''
+		GROUP BY r.category
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := make(map[string]int)
+	for rows.Next() {
+		var cat string
+		var n int
+		if err := rows.Scan(&cat, &n); err != nil {
+			return nil, err
+		}
+		counts[cat] = n
+	}
+	return counts, rows.Err()
+}
+
 func (db *Database) MarkArticleUnread(id int64) (bool, error) {
 	result, err := db.conn.Exec(`UPDATE articles SET is_read = 0 WHERE id = ?`, id)
 	if err != nil {

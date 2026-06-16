@@ -109,6 +109,7 @@ func runSendAudioDigest(args []string) error {
 		ids = append(ids, strconv.FormatInt(a.ID, 10))
 	}
 	msg := tgbotapi.NewMessage(*chatID, strings.Join(lines, "\n"))
+	msg.DisableWebPagePreview = true
 	msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(
 		tgbotapi.NewInlineKeyboardButtonData("✅ Отметить все как прочитанные", "mark_read:"+strings.Join(ids, ",")),
 	))
@@ -143,8 +144,10 @@ func (a *app) handleCallback(q *tgbotapi.CallbackQuery) {
 	if q.From.ID != allowedTelegramUserID { a.answerCallback(q.ID, "Unauthorized"); return }
 	data := q.Data
 	chatID := q.Message.Chat.ID
+	if data == "mark_read:current" { _ = a.markCurrentBatchRead(chatID); a.answerCallback(q.ID, "Отмечено как прочитанное"); return }
 	if strings.HasPrefix(data, "mark_read:") { _ = a.markIDsRead(parseIDs(strings.TrimPrefix(data, "mark_read:"))); a.answerCallback(q.ID, "Отмечено как прочитанное"); return }
 	if data == "digest_next" { a.answerCallback(q.ID, "Показываю дальше"); a.sendDigest(chatID, a.currentCategory(chatID), true); return }
+	if data == "go_categories" { _ = a.markCurrentBatchRead(chatID); a.answerCallback(q.ID, "Категории"); a.sendCategoryMenu(chatID); return }
 	if data == "digest_current" { a.answerCallback(q.ID, "Показываю новости"); a.sendDigest(chatID, a.currentCategory(chatID), false); return }
 	if data == "mark_current" { a.answerCallback(q.ID, "Текущий блок отмечен"); _ = a.markCurrentBatchRead(chatID); return }
 	if data == "cat_all" { a.answerCallback(q.ID, "Все категории"); a.sendDigest(chatID, "", false); return }
@@ -184,7 +187,7 @@ func (a *app) sendCategoryMenu(chatID int64) {
 		emoji, _ := model.CategoryEmoji[c]
 		label, _ := model.CategoryLabel[c]
 		n := counts[c]
-		text := fmt.Sprintf("%s %s (%d)", emoji, label, n)
+		text := fmt.Sprintf("%s (%d) %s", emoji, n, label)
 		btn := tgbotapi.NewInlineKeyboardButtonData(text, "cat:"+c)
 		// Pair with the previous row when we have an odd one to balance
 		if n := len(rows); n > 0 && len(rows[n-1]) == 1 {
@@ -237,7 +240,8 @@ func (a *app) sendDigest(chatID int64, category string, advance bool) {
 		header = fmt.Sprintf("📰 %s %s — %d из %d", emoji, label, len(batch), len(unread))
 	}
 	lines = append(lines, header, "")
-	for _, article := range batch {
+	for i := len(batch) - 1; i >= 0; i-- {
+		article := batch[i]
 		rating, _ := a.db.GetArticleRatingByArticleID(article.ID)
 		score := "?"
 		if rating != nil {
@@ -253,10 +257,20 @@ func (a *app) sendDigest(chatID int64, category string, advance bool) {
 	}
 	a.mu.Lock(); a.batches[chatID] = batchState{ArticleIDs: ids, Category: category}; a.mu.Unlock()
 	msg := tgbotapi.NewMessage(chatID, strings.Join(lines, "\n"))
-	msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(
-		tgbotapi.NewInlineKeyboardButtonData("✅ Отметить все как прочитанные", "mark_read:"+joinIDs(ids)),
-		tgbotapi.NewInlineKeyboardButtonData("➡️ Следующие 10", "digest_next"),
-	))
+	msg.DisableWebPagePreview = true
+	var row []tgbotapi.InlineKeyboardButton
+	if len(unread) > 10 {
+		row = []tgbotapi.InlineKeyboardButton{
+			tgbotapi.NewInlineKeyboardButtonData("✅ Отметить все как прочитанные", "mark_read:current"),
+			tgbotapi.NewInlineKeyboardButtonData("➡️ Следующие 10", "digest_next"),
+		}
+	} else {
+		row = []tgbotapi.InlineKeyboardButton{
+			tgbotapi.NewInlineKeyboardButtonData("✅ Отметить все как прочитанные", "mark_read:current"),
+			tgbotapi.NewInlineKeyboardButtonData("🗂 Перейти к категориям", "go_categories"),
+		}
+	}
+	msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(row)
 	_, _ = a.bot.Send(msg)
 }
 
